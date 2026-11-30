@@ -1,8 +1,7 @@
 """DINO, CLIP-I, and CLIP-T for the Phase 2 DreamBooth images.
 
-Same models and preprocessing as score_phase1.py. CLIP-T uses the prompt without zwx,
-which is the exact text Phase 1 was scored against: zwx means nothing to CLIP, and the
-same text keeps the two CLIP-T columns comparable.
+Same models and preprocessing as score_phase1.py. CLIP-T uses the prompt saved
+with the image, and that prompt includes zwx.
 """
 
 import json
@@ -30,12 +29,12 @@ from score_phase1 import (  # noqa: E402
     round6,
 )
 
-PHASE2_DIR = ROOT / "phase2" / "samples"
+PHASE2_DIR = ROOT / "phase2" / "outputs"
 OUT_PATH = ROOT / "phase2" / "metrics.json"
 
 
 def subject_rows(name):
-    folder = PHASE2_DIR / name
+    folder = PHASE2_DIR / name / "images"
     rows = json.loads((folder / "metadata.json").read_text())
     if len(rows) != 100:
         raise SystemExit(f"{name} metadata has {len(rows)} rows, expected 100")
@@ -48,13 +47,11 @@ def subject_rows(name):
         seen.add(row["file"])
         if TOKEN not in row["prompt"]:
             raise SystemExit(f"Phase 2 prompt is missing {TOKEN}: {row['prompt']}")
-        if TOKEN in row["phase1_prompt"]:
-            raise SystemExit(f"scoring prompt still contains {TOKEN}: {row['phase1_prompt']}")
         path = folder / row["file"]
         if not path.is_file() or path.stat().st_size == 0:
             raise SystemExit(f"missing image {path}")
         files.append(path)
-        prompts.append(row["phase1_prompt"])
+        prompts.append(row["prompt"])
     return files, prompts
 
 

@@ -9,11 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 nb = new_notebook()
 nb.cells = [
     new_markdown_cell(
-        """# Phase 2: DreamBooth with prior preservation
+        """# Phase 2
 
-Each subject gets its own fine-tune of Stable Diffusion v1.5: 800 steps on its 4 to 6 photos with `a photo of zwx {class}`, plus the prior-preservation loss on 200 class images (`a photo of a {class}`, weight 1.0). Then the same 25 prompts x 4 samples as Phase 1, now with `zwx` in the prompt.
-
-Every Phase 2 image reuses the seed of the Phase 1 image with the same prompt and sample number, so each pair starts from the same noise. The only difference is the fine-tune.
+One fine-tune per subject. Text encoder on, 400 steps, lr 5e-6, prior preservation on. Prompts include `zwx`. The numbers we report are in `phase2/metrics.json`. CLIP-T keeps `zwx`.
 """
     ),
     new_code_cell(
@@ -32,7 +30,7 @@ from configs.subjects import DOG_FIGURE_PROMPT_INDICES, SUBJECTS, prompt_rows, s
 
 REFERENCES_512 = ROOT / "data" / "references_512"
 PHASE1 = ROOT / "phase1" / "outputs"
-PHASE2 = ROOT / "phase2" / "samples"
+PHASE2 = ROOT / "phase2" / "outputs"
 
 phase1 = json.loads((ROOT / "phase1" / "metrics.json").read_text())
 phase2 = json.loads((ROOT / "phase2" / "metrics.json").read_text())
@@ -57,7 +55,7 @@ def show_grid(items, ncols, figsize):
     new_markdown_cell(
         """## Scores
 
-Same scorer as Phase 1: DINO and CLIP-I against the real photos of the same subject, CLIP-T against the prompt. For CLIP-T, Phase 2 uses the prompt without `zwx`, which is the exact text Phase 1 was scored with.
+Same three scores as Phase 1. CLIP-T uses the prompt saved with the image, so Phase 2 still has `zwx` in it.
 """
     ),
     new_code_cell(
@@ -77,7 +75,7 @@ print(f"{'paper (SD)':18} {'':7} {PAPER['dino']:7.3f} {'':7} {PAPER['clip_i']:7.
     new_markdown_cell(
         """## The dog, before and after
 
-Top row is our dog after the 512 crop. Then, for each prompt, four pretrained images (Phase 1) and the four fine-tuned images with the same seeds (Phase 2).
+Top row is our dog after the 512 crop. Under that, four pretrained images, then four from the fine-tune.
 """
     ),
     new_code_cell(
@@ -88,14 +86,14 @@ rows = prompt_rows(subject_by_name("dog"))
 for index in DOG_FIGURE_PROMPT_INDICES:
     names = [f"p{index:02d}_s{sample}.png" for sample in range(4)]
     show_grid([(Image.open(PHASE1 / "dog" / name), "phase 1") for name in names], ncols=4, figsize=(12, 3.2))
-    show_grid([(Image.open(PHASE2 / "dog" / name), "phase 2") for name in names], ncols=4, figsize=(12, 3.2))
+    show_grid([(Image.open(PHASE2 / "dog" / "images" / name), "phase 2") for name in names], ncols=4, figsize=(12, 3.2))
     print(rows[index]["phase1"], " -> ", rows[index]["phase2"])
 """
     ),
     new_markdown_cell(
-        """## Every subject, one prompt
+        """## Every subject
 
-One row per subject: a real photo, then the pretrained and the fine-tuned image for two prompts both lists share (jungle and beach), sample 0.
+One row: a real photo, then pretrained and fine-tuned for jungle and beach, sample 0.
 """
     ),
     new_code_cell(
@@ -106,7 +104,7 @@ One row per subject: a real photo, then the pretrained and the fine-tuned image 
     for index in (0, 2):
         file = f"p{index:02d}_s0.png"
         items.append((Image.open(PHASE1 / name / file), f"phase 1, prompt {index}"))
-        items.append((Image.open(PHASE2 / name / file), f"phase 2, prompt {index}"))
+        items.append((Image.open(PHASE2 / name / "images" / file), f"phase 2, prompt {index}"))
     show_grid(items, ncols=5, figsize=(13, 2.9))
 """
     ),

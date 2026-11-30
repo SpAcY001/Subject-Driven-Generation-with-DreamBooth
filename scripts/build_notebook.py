@@ -9,15 +9,19 @@ ROOT = Path(__file__).resolve().parents[1]
 nb = new_notebook()
 nb.cells = [
     new_markdown_cell(
-        """# Data and Phase 1 baseline
+        """# What we ran
 
-Eight subjects: two dogs, two cats, four objects. The pretrained model knows the word dog, but not our dog. Phase 1 has no fine-tuning. We prompt with the class only (`a dog on the beach`) and the dogs that come back are different dogs.
+Eight subjects. The token is `zwx`.
 
-The token is `zwx`. After fine-tuning the prompt is `a zwx dog on the beach`. Each subject gets its own model, so they can share that token.
+Phase 1 is no training. "a dog on the beach" is a different dog every time. Phase 2 is the full DreamBooth fine-tune: text encoder on, 400 steps, lr 5e-6, prior preservation on. Phase 3 is LoRA, prior preservation still on (rank 4, lr 1e-4, 800 steps). The ablation is dog and backpack again, LoRA, prior preservation off.
+
+The last figure is 8 frames of our dog from the Phase 2 model. We did not score it.
 """
     ),
     new_code_cell(
-        """from pathlib import Path
+        """%matplotlib inline
+from pathlib import Path
+import json
 import sys
 
 import matplotlib.pyplot as plt
@@ -27,40 +31,14 @@ ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from configs.subjects import (
-    DOG_FIGURE_PROMPT_INDICES,
-    MODEL_ID,
-    SUBJECTS,
-    TOKEN,
-    class_prompt,
-    instance_prompt,
-    prompt_rows,
-    subject_by_name,
-)
+from configs.subjects import DOG_FIGURE_PROMPT_INDICES, prompt_rows, subject_by_name
 
-REFERENCES = ROOT / "data" / "references"
-REFERENCES_512 = ROOT / "data" / "references_512"
 PHASE1 = ROOT / "phase1" / "outputs"
-
-print("model:", MODEL_ID)
-print("token:", TOKEN)
-print("subjects:", len(SUBJECTS))
-"""
-    ),
-    new_markdown_cell(
-        """## Reference photos
-
-One folder per subject. These are the photos we train on. `dog` and `dog2` are both dogs, but not the same dog. Same for the two cats.
-"""
-    ),
-    new_code_cell(
-        """rows = []
-for subject in SUBJECTS:
-    paths = sorted((REFERENCES / subject["name"]).glob("*"))
-    rows.append(
-        f"{subject['name']:20} class={subject['class_name']:12} {subject['kind']:6} photos={len(paths)}"
-    )
-print("\\n".join(rows))
+PHASE2 = ROOT / "phase2" / "outputs"
+PHASE3 = ROOT / "phase3" / "samples"
+ABLATE = ROOT / "phase3" / "ablation_samples"
+STORY = ROOT / "storyboard" / "dog"
+REFS = ROOT / "data" / "references_512"
 
 
 def show_grid(items, ncols, figsize):
@@ -78,79 +56,116 @@ def show_grid(items, ncols, figsize):
     plt.show()
 
 
-for subject in SUBJECTS:
-    paths = sorted(
-        p
-        for p in (REFERENCES / subject["name"]).iterdir()
-        if p.suffix.lower() in {".jpg", ".jpeg", ".png"}
-    )
-    show_grid(
-        [(Image.open(path), path.name) for path in paths],
-        ncols=len(paths),
-        figsize=(2.4 * len(paths), 2.8),
-    )
-    print(subject["name"], subject["class_name"], len(paths), "photos")
+def must(path):
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    return Image.open(path)
 """
     ),
     new_markdown_cell(
-        """## 512×512 center crop
+        """## Dog and backpack photos
 
-Training wants 512x512. We resize the short side to 512 and center-crop. These photos are already square, so this mostly just resizes them. Originals stay in `data/references`. Training uses `data/references_512`.
+Training photos. The dog is the corgi. The backpack is the other subject in the ablation.
 """
     ),
     new_code_cell(
-        """original = Image.open(sorted((REFERENCES / "dog").glob("*.jpg"))[0])
-cropped = Image.open(sorted((REFERENCES_512 / "dog").glob("*.png"))[0])
-show_grid(
-    [(original, f"original {original.size}"), (cropped, f"center crop {cropped.size}")],
-    ncols=2,
-    figsize=(8, 4),
-)
+        """for name in ("dog", "backpack"):
+    paths = sorted((REFS / name).glob("*.png"))
+    show_grid([(Image.open(path), name) for path in paths], ncols=len(paths), figsize=(2.2 * len(paths), 2.6))
+    print(name, len(paths), "photos")
 """
     ),
     new_markdown_cell(
-        """## Prompts
+        """## Dog, three ways
 
-The instance prompt goes with the real photos. The class prompt goes with the class images. The 25 prompts are from the DreamBooth dataset. Live subjects get outfits. Objects get new places.
+One sample of each prompt. Phase 1 has no `zwx`. Phase 2 and LoRA do.
 """
     ),
     new_code_cell(
         """dog = subject_by_name("dog")
-backpack = subject_by_name("backpack")
-print("instance prompt:", instance_prompt(dog))
-print("class prompt:   ", class_prompt(dog))
-print()
-print(f"{'phase 1 (pretrained)':42} phase 2 (after fine-tune)")
-for row in prompt_rows(dog):
-    print(f"{row['phase1']:42} {row['phase2']}")
-print()
-print("object example, backpack")
-for row in prompt_rows(backpack)[:3]:
-    print(f"{row['phase1']:42} {row['phase2']}")
-print("...")
-print("evaluation prompts per subject:", len(prompt_rows(dog)))
+rows = prompt_rows(dog)
+for index in DOG_FIGURE_PROMPT_INDICES:
+    row = rows[index]
+    items = [
+        (must(PHASE1 / "dog" / f"p{index:02d}_s0.png"), "phase 1"),
+        (must(PHASE2 / "dog" / "images" / f"p{index:02d}_s0.png"), "phase 2"),
+        (must(PHASE3 / "dog" / f"p{index:02d}_s0.png"), "LoRA"),
+    ]
+    show_grid(items, ncols=3, figsize=(9, 3.2))
+    print(row["phase1"])
+    print(row["phase2"])
 """
     ),
     new_markdown_cell(
-        """## Phase 1 identity failure
+        """## Prior off
 
-Top row is our dog after the 512 crop. Each row under it is four images from the pretrained model. It never saw these five photos, so those dogs are not our dog.
+Dog and backpack, beach prompt, four samples. First row is prior on. Second row is prior off, same seeds, no class images.
 """
     ),
     new_code_cell(
-        """dog_refs = sorted((REFERENCES_512 / "dog").glob("*.png"))
-show_grid([(Image.open(path), "reference") for path in dog_refs], ncols=5, figsize=(12, 2.8))
+        """for name in ("dog", "backpack"):
+    print(name)
+    for label, root in (("prior on", PHASE3), ("prior off", ABLATE)):
+        paths = [root / name / f"p02_s{sample}.png" for sample in range(4)]
+        show_grid(
+            [(must(path), label if sample == 0 else "") for sample, path in enumerate(paths)],
+            ncols=4,
+            figsize=(12, 3.2),
+        )
+    print(prompt_rows(subject_by_name(name))[2]["phase2"])
+"""
+    ),
+    new_markdown_cell(
+        """## Storyboard
 
-dog = subject_by_name("dog")
-rows = prompt_rows(dog)
-for index in DOG_FIGURE_PROMPT_INDICES:
-    prompt = rows[index]["phase1"]
-    paths = [PHASE1 / "dog" / f"p{index:02d}_s{sample}.png" for sample in range(4)]
-    missing = [path.name for path in paths if not path.exists()]
-    if missing:
-        raise FileNotFoundError(f"Missing Phase 1 images for {prompt}: {missing}")
-    show_grid([(Image.open(path), "") for path in paths], ncols=4, figsize=(12, 3.2))
-    print(prompt)
+Eight frames from the Phase 2 dog model. Same dog, new scenes. Not scored.
+"""
+    ),
+    new_code_cell(
+        """frames = [
+    "a zwx dog on the beach",
+    "a zwx dog in the snow",
+    "a zwx dog in the jungle",
+    "a zwx dog wearing a red hat",
+    "a zwx dog with a city in the background",
+    "a zwx dog with a mountain in the background",
+    "a zwx dog in a chef outfit",
+    "a zwx dog on a street at night",
+]
+paths = [STORY / f"{index:02d}.png" for index in range(1, 9)]
+show_grid(
+    [(must(path), prompt) for path, prompt in zip(paths, frames)],
+    ncols=4,
+    figsize=(14, 7.2),
+)
+for path, prompt in zip(paths, frames):
+    print(path.name, prompt)
+"""
+    ),
+    new_markdown_cell(
+        """## Scores
+
+DINO and CLIP-I are against that subject's real photos. CLIP-T is against the prompt saved with the image. Phase 2 and LoRA prompts include `zwx`. Paper fine-tuned SD is DINO 0.668, CLIP-I 0.803, CLIP-T 0.305.
+"""
+    ),
+    new_code_cell(
+        """def print_table(title, path):
+    metrics = json.loads(path.read_text())
+    print(title)
+    print(f"{'':20} {'DINO':>8} {'CLIP-I':>8} {'CLIP-T':>8}")
+    print(
+        f"{'all ' + str(metrics['num_images']):20} "
+        f"{metrics['dino']:8.3f} {metrics['clip_i']:8.3f} {metrics['clip_t']:8.3f}"
+    )
+    for name, row in metrics["subjects"].items():
+        print(f"{name:20} {row['dino']:8.3f} {row['clip_i']:8.3f} {row['clip_t']:8.3f}")
+    print()
+
+
+print_table("Phase 1, pretrained", ROOT / "phase1" / "metrics.json")
+print_table("Phase 2, DreamBooth", ROOT / "phase2" / "metrics.json")
+print_table("Phase 3, LoRA, prior on", ROOT / "phase3" / "metrics.json")
+print_table("Ablation, LoRA, prior off", ROOT / "phase3" / "ablation_metrics.json")
 """
     ),
 ]
