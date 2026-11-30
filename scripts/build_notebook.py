@@ -9,11 +9,13 @@ ROOT = Path(__file__).resolve().parents[1]
 nb = new_notebook()
 nb.cells = [
     new_markdown_cell(
-        """# Subject-driven generation
+        """# What we ran
 
-Eight subjects, one token, `zwx`. Phase 1 is pretrained Stable Diffusion, so "a dog on the beach" is a new dog every time. Phase 2 is a full DreamBooth fine-tune, 400 steps, text encoder on, prior preservation on. Phase 3 is the same idea with LoRA, prior preservation still on. The ablation trains dog and backpack again with LoRA and prior preservation off.
+Eight subjects. The token is `zwx`.
 
-The storyboard at the end is just the Phase 2 dog in eight scenes. It is not another score.
+Phase 1 is no training. "a dog on the beach" is a different dog every time. Phase 2 is the full DreamBooth fine-tune: text encoder on, 400 steps, lr 5e-6, prior preservation on. Phase 3 is LoRA, prior preservation still on (rank 4, lr 1e-4, 800 steps). The ablation is dog and backpack again, LoRA, prior preservation off.
+
+The last figure is 8 frames of our dog from the Phase 2 model. We did not score it.
 """
     ),
     new_code_cell(
@@ -61,9 +63,9 @@ def must(path):
 """
     ),
     new_markdown_cell(
-        """## Our dog and the backpack
+        """## Dog and backpack photos
 
-These are the photos the models train on. The dog is a corgi. The backpack is the other ablation subject.
+Training photos. The dog is the corgi. The backpack is the other subject in the ablation.
 """
     ),
     new_code_cell(
@@ -74,9 +76,9 @@ These are the photos the models train on. The dog is a corgi. The backpack is th
 """
     ),
     new_markdown_cell(
-        """## Same dog, three methods
+        """## Dog, three ways
 
-Each row is one sample of the same prompt. Left is pretrained, middle is the full fine-tune, right is LoRA with prior preservation on. The fine-tune and the LoRA prompts include `zwx`.
+One sample of each prompt. Phase 1 has no `zwx`. Phase 2 and LoRA do.
 """
     ),
     new_code_cell(
@@ -95,9 +97,9 @@ for index in DOG_FIGURE_PROMPT_INDICES:
 """
     ),
     new_markdown_cell(
-        """## Prior preservation off
+        """## Prior off
 
-Dog and backpack only. Top row is LoRA with prior preservation. Bottom row is the same prompt and the same seeds with prior preservation off, so there are no class images. Without the safeguard the picture stays closer to the training photos.
+Dog and backpack, beach prompt, four samples. First row is prior on. Second row is prior off, same seeds, no class images.
 """
     ),
     new_code_cell(
@@ -116,7 +118,7 @@ Dog and backpack only. Top row is LoRA with prior preservation. Bottom row is th
     new_markdown_cell(
         """## Storyboard
 
-Eight frames from the Phase 2 dog model. New scenes, same dog. This is the demo, not a score.
+Eight frames from the Phase 2 dog model. Same dog, new scenes. Not scored.
 """
     ),
     new_code_cell(
@@ -143,7 +145,7 @@ for path, prompt in zip(paths, frames):
     new_markdown_cell(
         """## Scores
 
-DINO and CLIP-I compare each generated image with the real photos of that subject. CLIP-T uses the prompt stored with the image. Phase 2 and LoRA prompts include `zwx`. The paper's fine-tuned Stable Diffusion numbers are DINO 0.668, CLIP-I 0.803, CLIP-T 0.305.
+DINO and CLIP-I are against that subject's real photos. CLIP-T is against the prompt saved with the image. Phase 2 and LoRA prompts include `zwx`. Paper fine-tuned SD is DINO 0.668, CLIP-I 0.803, CLIP-T 0.305.
 """
     ),
     new_code_cell(

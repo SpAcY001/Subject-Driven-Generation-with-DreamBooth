@@ -85,9 +85,11 @@ Ablation, same two subjects, prior on versus prior off:
 | dog | 0.679 | 0.707 | 0.806 | 0.836 | 0.321 | 0.301 |
 | backpack | 0.527 | 0.531 | 0.841 | 0.830 | 0.315 | 0.305 |
 
-The full fine-tune holds the subject the hardest. DINO 0.695 is above the paper's 0.668, and CLIP-I 0.874 is above 0.803. CLIP-T is lower because `zwx` stays in the prompt and the dog stays our dog. LoRA is the cheap version: DINO 0.608, still far above the pretrained 0.351, and CLIP-I sits on the paper's number. It follows the prompt a bit more than the full fine-tune. The cats and the dogs are the strong subjects. The teapot is the weak one in every trained run.
+DINO is the identity number. Phase 1 is low because the model draws a dog, not our dog. Phase 2 is the one we are keeping: DINO 0.695 and CLIP-I 0.874, both above the paper (0.668 and 0.803). CLIP-T is 0.264. The prompt still has `zwx`, and the dog stays our dog, so the text match drops.
 
-Turning prior preservation off raises the dog's DINO from 0.679 to 0.707 and barely moves the backpack. CLIP-T drops a little for both. The beach sample with prior off is still a beach. It does not copy the training photo.
+LoRA is the smaller train. DINO goes to 0.608, still way above 0.351. CLIP-T comes back up to 0.315, so it follows the prompt a bit more and the subject a bit less. Dogs and cats score high. The teapot is the low one in both trained runs.
+
+Prior off is only dog and backpack. Dog DINO goes from 0.679 to 0.707. Backpack stays around 0.53. CLIP-T drops a little. The beach picture with prior off is still a beach. It did not paste the training photo back.
 
 ## Repo
 
