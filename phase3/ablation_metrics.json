@@ -1,0 +1,27 @@
+{
+  "phase": 3,
+  "method": "dreambooth-lora-no-prior",
+  "num_images": 200,
+  "dino_model": "facebook/dino-vits16",
+  "clip_model": "openai/clip-vit-base-patch32",
+  "clip_t_prompt": "stored prompt, including zwx",
+  "dino": 0.618923,
+  "clip_i": 0.833025,
+  "clip_t": 0.303001,
+  "subjects": {
+    "dog": {
+      "num_images": 100,
+      "num_real": 5,
+      "dino": 0.707108,
+      "clip_i": 0.836153,
+      "clip_t": 0.301467
+    },
+    "backpack": {
+      "num_images": 100,
+      "num_real": 6,
+      "dino": 0.530739,
+      "clip_i": 0.829897,
+      "clip_t": 0.304536
+    }
+  }
+}

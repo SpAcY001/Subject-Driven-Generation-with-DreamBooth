@@ -31,6 +31,8 @@ PHASE1_DIR = ROOT / "phase1" / "outputs"
 CLASS_DIR = ROOT / "phase2" / "class_images"
 PHASE2_MODEL_DIR = ROOT / "phase2" / "outputs"
 PHASE2_DIR = ROOT / "phase2" / "samples"
+PHASE3_LORA_DIR = ROOT / "phase3" / "outputs"
+PHASE3_DIR = ROOT / "phase3" / "samples"
 
 
 def device():
@@ -78,7 +80,8 @@ def generate_one(pipe, prompt, seed, path):
         generator=generator,
     )
     result.images[0].save(path)
-    print(f"wrote {path.relative_to(ROOT)}  seed={seed}  {prompt}")
+    shown = path.resolve().relative_to(ROOT)
+    print(f"wrote {shown}  seed={seed}  {prompt}")
 
 
 def phase1(pipe, subjects, prompt_indices, samples=IMAGES_PER_PROMPT):
@@ -106,6 +109,17 @@ def phase1(pipe, subjects, prompt_indices, samples=IMAGES_PER_PROMPT):
         write_metadata(folder, metadata)
 
 
+def load_lora_pipeline(lora_dir):
+    from huggingface_hub import snapshot_download
+
+    source = snapshot_download(MODEL_ID, local_files_only=True)
+    pipe, chosen = load_pipeline(source)
+    # The checker replaces some samples with a black image.
+    pipe.safety_checker = None
+    pipe.load_lora_weights(str(lora_dir), weight_name="pytorch_lora_weights.safetensors")
+    return pipe, chosen
+
+
 def phase2(subjects, prompt_indices, samples=IMAGES_PER_PROMPT):
     for subject in subjects:
         model = PHASE2_MODEL_DIR / subject["name"]
@@ -121,6 +135,47 @@ def phase2(subjects, prompt_indices, samples=IMAGES_PER_PROMPT):
             for sample_index in range(samples):
                 # Same seed as the Phase 1 image, so each pair starts from the same noise
                 # and differs only by the fine-tune.
+                seed = sample_seed("phase1", subject["name"], row["index"], sample_index)
+                filename = f"p{row['index']:02d}_s{sample_index}.png"
+                path = folder / filename
+                generate_one(pipe, row["phase2"], seed, path)
+                metadata.append(
+                    {
+                        "file": filename,
+                        "prompt_index": row["index"],
+                        "sample_index": sample_index,
+                        "prompt": row["phase2"],
+                        "phase1_prompt": row["phase1"],
+                        "seed": seed,
+                    }
+                )
+        write_metadata(folder, metadata)
+        del pipe
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+
+def phase3(subjects, prompt_indices, samples=IMAGES_PER_PROMPT, lora_root=None, samples_root=None):
+    # LoRA on the pretrained model. Same prompts and seeds as Phase 2.
+    lora_root = PHASE3_LORA_DIR if lora_root is None else Path(lora_root)
+    samples_root = PHASE3_DIR if samples_root is None else Path(samples_root)
+    if not lora_root.is_absolute():
+        lora_root = ROOT / lora_root
+    if not samples_root.is_absolute():
+        samples_root = ROOT / samples_root
+    for subject in subjects:
+        lora_dir = lora_root / subject["name"]
+        weights = lora_dir / "pytorch_lora_weights.safetensors"
+        if not weights.is_file():
+            raise SystemExit(f"no LoRA weights in {lora_dir.relative_to(ROOT)}. Run phase3/train.sh first.")
+        pipe, _ = load_lora_pipeline(lora_dir)
+        rows = prompt_rows(subject)
+        if prompt_indices is not None:
+            rows = [row for row in rows if row["index"] in prompt_indices]
+        folder = samples_root / subject["name"]
+        metadata = []
+        for row in rows:
+            for sample_index in range(samples):
                 seed = sample_seed("phase1", subject["name"], row["index"], sample_index)
                 filename = f"p{row['index']:02d}_s{sample_index}.png"
                 path = folder / filename
@@ -167,6 +222,9 @@ def parse_args():
     parser.add_argument("--phase1", action="store_true")
     parser.add_argument("--class-images", action="store_true")
     parser.add_argument("--phase2", action="store_true", help="Needs the models from phase2/train.sh.")
+    parser.add_argument("--phase3", action="store_true", help="Needs the LoRA weights from phase3/train.sh.")
+    parser.add_argument("--lora-root", type=Path, default=None)
+    parser.add_argument("--samples-root", type=Path, default=None)
     parser.add_argument("--subject", action="append", dest="subjects")
     parser.add_argument("--class-name", action="append", dest="class_names")
     parser.add_argument("--prompt-index", type=int, action="append", dest="prompt_indices")
@@ -180,8 +238,8 @@ def parse_args():
 
 def main():
     args = parse_args()
-    if not (args.phase1 or args.class_images or args.phase2 or args.smoke):
-        raise SystemExit("Choose --smoke, --phase1, --class-images, and/or --phase2.")
+    if not (args.phase1 or args.class_images or args.phase2 or args.phase3 or args.smoke):
+        raise SystemExit("Choose --smoke, --phase1, --class-images, --phase2, and/or --phase3.")
 
     if args.subjects:
         subjects = [subject_by_name(name) for name in args.subjects]
@@ -193,6 +251,12 @@ def main():
         # Each subject has its own fine-tuned model, loaded inside phase2().
         print(f"device={device()} models={PHASE2_MODEL_DIR.relative_to(ROOT)}")
         phase2(subjects, prompt_indices)
+        if not (args.phase1 or args.class_images or args.phase3 or args.smoke):
+            return
+
+    if args.phase3:
+        print(f"device={device()} lora={PHASE3_LORA_DIR.relative_to(ROOT)}")
+        phase3(subjects, prompt_indices, lora_root=args.lora_root, samples_root=args.samples_root)
         if not (args.phase1 or args.class_images or args.smoke):
             return
 

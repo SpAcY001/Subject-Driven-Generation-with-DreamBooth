@@ -1,0 +1,69 @@
+{
+  "phase": 3,
+  "method": "dreambooth-lora",
+  "num_images": 800,
+  "dino_model": "facebook/dino-vits16",
+  "clip_model": "openai/clip-vit-base-patch32",
+  "clip_t_prompt": "stored prompt, including zwx",
+  "dino": 0.608065,
+  "clip_i": 0.807581,
+  "clip_t": 0.314755,
+  "subjects": {
+    "dog": {
+      "num_images": 100,
+      "num_real": 5,
+      "dino": 0.678625,
+      "clip_i": 0.805769,
+      "clip_t": 0.320963
+    },
+    "dog2": {
+      "num_images": 100,
+      "num_real": 6,
+      "dino": 0.663719,
+      "clip_i": 0.803304,
+      "clip_t": 0.302889
+    },
+    "cat": {
+      "num_images": 100,
+      "num_real": 5,
+      "dino": 0.756869,
+      "clip_i": 0.851337,
+      "clip_t": 0.299886
+    },
+    "cat2": {
+      "num_images": 100,
+      "num_real": 5,
+      "dino": 0.694271,
+      "clip_i": 0.800485,
+      "clip_t": 0.318257
+    },
+    "backpack": {
+      "num_images": 100,
+      "num_real": 6,
+      "dino": 0.527448,
+      "clip_i": 0.840877,
+      "clip_t": 0.315447
+    },
+    "clock": {
+      "num_images": 100,
+      "num_real": 6,
+      "dino": 0.467441,
+      "clip_i": 0.803709,
+      "clip_t": 0.297184
+    },
+    "teapot": {
+      "num_images": 100,
+      "num_real": 5,
+      "dino": 0.402086,
+      "clip_i": 0.78224,
+      "clip_t": 0.344021
+    },
+    "colorful_sneaker": {
+      "num_images": 100,
+      "num_real": 5,
+      "dino": 0.674059,
+      "clip_i": 0.772929,
+      "clip_t": 0.319391
+    }
+  }
+}
