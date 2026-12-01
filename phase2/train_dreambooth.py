@@ -639,7 +639,8 @@ class DreamBoothDataset(Dataset):
         if not self.instance_data_root.exists():
             raise ValueError(f"Instance {self.instance_data_root} images root doesn't exists.")
 
-        self.instance_images_path = list(Path(instance_data_root).iterdir())
+        # metadata.json sits next to the class photos. Do not load it as an image.
+        self.instance_images_path = list_images(instance_data_root)
         self.num_instance_images = len(self.instance_images_path)
         self.instance_prompt = instance_prompt
         self._length = self.num_instance_images
@@ -647,7 +648,7 @@ class DreamBoothDataset(Dataset):
         if class_data_root is not None:
             self.class_data_root = Path(class_data_root)
             self.class_data_root.mkdir(parents=True, exist_ok=True)
-            self.class_images_path = list(self.class_data_root.iterdir())
+            self.class_images_path = list_images(self.class_data_root)
             if class_num is not None:
                 self.num_class_images = min(len(self.class_images_path), class_num)
             else:
@@ -759,6 +760,11 @@ class PromptDataset(Dataset):
         return example
 
 
+def list_images(folder):
+    exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+    return [path for path in Path(folder).iterdir() if path.suffix.lower() in exts]
+
+
 def model_has_vae(args):
     config_file_name = Path("vae", AutoencoderKL.config_name).as_posix()
     if os.path.isdir(args.pretrained_model_name_or_path):
@@ -862,7 +868,7 @@ def main(args):
         class_images_dir = Path(args.class_data_dir)
         if not class_images_dir.exists():
             class_images_dir.mkdir(parents=True)
-        cur_class_images = len(list(class_images_dir.iterdir()))
+        cur_class_images = len(list_images(class_images_dir))
 
         if cur_class_images < args.num_class_images:
             torch_dtype = torch.float16 if accelerator.device.type == "cuda" else torch.float32

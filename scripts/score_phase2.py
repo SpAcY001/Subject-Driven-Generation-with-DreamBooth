@@ -1,36 +1,106 @@
-"""DINO, CLIP-I, and CLIP-T for the Phase 2 DreamBooth images.
-
-Same models and preprocessing as score_phase1.py. CLIP-T uses the prompt saved
-with the image, and that prompt includes zwx.
-"""
+"""DINO, CLIP-I, and CLIP-T for the DreamBooth Phase 2 images."""
 
 import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn.functional as F
+from PIL import Image
 from transformers import AutoModel, CLIPModel, CLIPProcessor
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
 
-from configs.subjects import SUBJECTS, TOKEN  # noqa: E402
-from score_phase1 import (  # noqa: E402
-    CLIP_ID,
-    DINO_ID,
-    device,
-    embed_clip_images,
-    embed_clip_texts,
-    embed_dino,
-    mean_vs_reals,
-    real_paths,
-    round6,
-)
+from configs.subjects import SUBJECTS  # noqa: E402
 
 PHASE2_DIR = ROOT / "phase2" / "outputs"
+REAL_DIR = ROOT / "data" / "references_512"
 OUT_PATH = ROOT / "phase2" / "metrics.json"
+
+DINO_ID = "facebook/dino-vits16"
+CLIP_ID = "openai/clip-vit-base-patch32"
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+BATCH = 32
+
+
+def device():
+    if torch.cuda.is_available():
+        return "cuda"
+    return "cpu"
+
+
+def load_rgb(path):
+    return Image.open(path).convert("RGB")
+
+
+def dino_tensor(image):
+    # Shorter side to 256, center crop 224, ImageNet normalize.
+    image = image.convert("RGB")
+    width, height = image.size
+    if width < height:
+        new_size = (256, round(height * 256 / width))
+    else:
+        new_size = (round(width * 256 / height), 256)
+    image = image.resize(new_size, Image.BICUBIC)
+    width, height = image.size
+    left = (width - 224) // 2
+    top = (height - 224) // 2
+    image = image.crop((left, top, left + 224, top + 224))
+    pixels = torch.from_numpy(np.array(image)).permute(2, 0, 1).float() / 255.0
+    mean = torch.tensor(IMAGENET_MEAN).view(3, 1, 1)
+    std = torch.tensor(IMAGENET_STD).view(3, 1, 1)
+    return (pixels - mean) / std
+
+
+def batched(items, size):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
+def mean_vs_reals(generated, reals):
+    """Mean cosine similarity between one generated image and the real photos."""
+    generated = F.normalize(generated.float(), dim=-1)
+    reals = F.normalize(reals.float(), dim=-1)
+    return (generated @ reals.T).mean(dim=1)
+
+
+@torch.inference_mode()
+def embed_dino(paths, model, chosen):
+    rows = []
+    for chunk in batched(paths, BATCH):
+        pixels = torch.stack([dino_tensor(load_rgb(path)) for path in chunk]).to(chosen)
+        hidden = model(pixel_values=pixels).last_hidden_state
+        # CLS token. The pooler weights are not in this checkpoint.
+        rows.append(hidden[:, 0].cpu())
+    return torch.cat(rows, dim=0)
+
+
+@torch.inference_mode()
+def embed_clip_images(paths, model, processor, chosen):
+    rows = []
+    for chunk in batched(paths, BATCH):
+        images = [load_rgb(path) for path in chunk]
+        pixels = processor(images=images, return_tensors="pt")["pixel_values"].to(chosen)
+        rows.append(model.get_image_features(pixel_values=pixels).cpu())
+    return torch.cat(rows, dim=0)
+
+
+@torch.inference_mode()
+def embed_clip_texts(prompts, model, processor, chosen):
+    unique = list(dict.fromkeys(prompts))
+    encoded = {}
+    for chunk in batched(unique, BATCH):
+        tokens = processor(text=chunk, return_tensors="pt", padding=True, truncation=True)
+        features = model.get_text_features(
+            input_ids=tokens["input_ids"].to(chosen),
+            attention_mask=tokens["attention_mask"].to(chosen),
+        ).cpu()
+        for prompt, row in zip(chunk, features):
+            encoded[prompt] = row
+    return torch.stack([encoded[prompt] for prompt in prompts], dim=0)
 
 
 def subject_rows(name):
@@ -45,14 +115,26 @@ def subject_rows(name):
         if row["file"] in seen:
             raise SystemExit(f"duplicate file in {name}: {row['file']}")
         seen.add(row["file"])
-        if TOKEN not in row["prompt"]:
-            raise SystemExit(f"Phase 2 prompt is missing {TOKEN}: {row['prompt']}")
+        if "zwx" not in row["prompt"]:
+            raise SystemExit(f"Phase 2 prompt is missing zwx: {row['prompt']}")
         path = folder / row["file"]
         if not path.is_file() or path.stat().st_size == 0:
             raise SystemExit(f"missing image {path}")
         files.append(path)
         prompts.append(row["prompt"])
     return files, prompts
+
+
+def real_paths(name):
+    folder = REAL_DIR / name
+    paths = sorted(folder.glob("*.png"))
+    if not paths:
+        raise SystemExit(f"no real photos in {folder}")
+    return paths
+
+
+def round6(value):
+    return round(float(value), 6)
 
 
 def main():
@@ -112,7 +194,6 @@ def main():
         "num_images": 800,
         "dino_model": DINO_ID,
         "clip_model": CLIP_ID,
-        "clip_t_prompt": f"prompt without {TOKEN}, same text as Phase 1",
         "dino": round6(dino_all.mean()),
         "clip_i": round6(clip_i_all.mean()),
         "clip_t": round6(clip_t_all.mean()),

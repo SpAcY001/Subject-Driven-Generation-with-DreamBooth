@@ -1,5 +1,5 @@
-"""Phase 1 images and class images from pretrained Stable Diffusion, and Phase 2 images
-from the fine-tuned DreamBooth models."""
+"""Phase 1 images and class images from pretrained Stable Diffusion, Phase 2 images from
+the fine-tuned DreamBooth models, and Phase 3 images from the LoRA weights."""
 
 import argparse
 import json
@@ -29,8 +29,7 @@ from configs.subjects import (  # noqa: E402
 
 PHASE1_DIR = ROOT / "phase1" / "outputs"
 CLASS_DIR = ROOT / "phase2" / "class_images"
-PHASE2_MODEL_DIR = ROOT / "phase2" / "outputs"
-PHASE2_DIR = ROOT / "phase2" / "samples"
+PHASE2_DIR = ROOT / "phase2" / "outputs"
 PHASE3_LORA_DIR = ROOT / "phase3" / "outputs"
 PHASE3_DIR = ROOT / "phase3" / "samples"
 
@@ -121,21 +120,25 @@ def load_lora_pipeline(lora_dir):
 
 
 def phase2(subjects, prompt_indices, samples=IMAGES_PER_PROMPT):
+    # Each subject has its own fine-tune. Images go in images/, next to the saved pipeline.
     for subject in subjects:
-        model = PHASE2_MODEL_DIR / subject["name"]
-        if not (model / "model_index.json").is_file():
-            raise SystemExit(f"no trained model in {model.relative_to(ROOT)}. Run phase2/train.sh first.")
-        pipe, _ = load_pipeline(model)
+        model_dir = PHASE2_DIR / subject["name"]
+        if not (model_dir / "model_index.json").is_file():
+            raise SystemExit(f"No trained model for {subject['name']} in {model_dir}. Run phase2/train.sh first.")
+        pipe, _ = load_pipeline(model_dir)
+        # The checker replaces some samples with a black image. Leave it off.
+        pipe.safety_checker = None
         rows = prompt_rows(subject)
         if prompt_indices is not None:
             rows = [row for row in rows if row["index"] in prompt_indices]
-        folder = PHASE2_DIR / subject["name"]
+        folder = model_dir / "images"
         metadata = []
         for row in rows:
+            if "zwx" not in row["phase2"]:
+                raise SystemExit(f"Phase 2 prompt is missing zwx: {row['phase2']}")
             for sample_index in range(samples):
-                # Same seed as the Phase 1 image, so each pair starts from the same noise
-                # and differs only by the fine-tune.
-                seed = sample_seed("phase1", subject["name"], row["index"], sample_index)
+                # Phase 2 has its own seeds. Phase 1 and Phase 3 share the "phase1" seeds.
+                seed = sample_seed("phase2", subject["name"], row["index"], sample_index)
                 filename = f"p{row['index']:02d}_s{sample_index}.png"
                 path = folder / filename
                 generate_one(pipe, row["phase2"], seed, path)
@@ -145,7 +148,6 @@ def phase2(subjects, prompt_indices, samples=IMAGES_PER_PROMPT):
                         "prompt_index": row["index"],
                         "sample_index": sample_index,
                         "prompt": row["phase2"],
-                        "phase1_prompt": row["phase1"],
                         "seed": seed,
                     }
                 )
@@ -156,7 +158,7 @@ def phase2(subjects, prompt_indices, samples=IMAGES_PER_PROMPT):
 
 
 def phase3(subjects, prompt_indices, samples=IMAGES_PER_PROMPT, lora_root=None, samples_root=None):
-    # LoRA on the pretrained model. Same prompts and seeds as Phase 2.
+    # LoRA on the pretrained model. Same prompts as Phase 2, same seeds as Phase 1.
     lora_root = PHASE3_LORA_DIR if lora_root is None else Path(lora_root)
     samples_root = PHASE3_DIR if samples_root is None else Path(samples_root)
     if not lora_root.is_absolute():
@@ -249,7 +251,7 @@ def main():
 
     if args.phase2:
         # Each subject has its own fine-tuned model, loaded inside phase2().
-        print(f"device={device()} models={PHASE2_MODEL_DIR.relative_to(ROOT)}")
+        print(f"device={device()} models={PHASE2_DIR.relative_to(ROOT)}")
         phase2(subjects, prompt_indices)
         if not (args.phase1 or args.class_images or args.phase3 or args.smoke):
             return
