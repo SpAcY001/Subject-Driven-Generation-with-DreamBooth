@@ -51,7 +51,7 @@ ln -sf "${ROOT}/${CLASS_DIR}"/*.png "${PNG_DIR}/"
 mkdir -p "phase3/outputs/${SUBJECT}"
 
 # LoRA rank 4, lr 1e-4. That is the usual LoRA rate. 5e-6 is for the full UNet.
-# Same 800 steps, prior loss 1.0, and 200 class images as Phase 2.
+# 800 steps. Phase 2 uses 400. Prior loss 1.0 and 200 class images are the same as Phase 2.
 python3 -m accelerate.commands.launch --num_processes=1 --mixed_precision=no phase3/train_dreambooth_lora.py \
   --pretrained_model_name_or_path="${MODEL_PATH}" \
   --instance_data_dir="data/references_512/${SUBJECT}" \

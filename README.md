@@ -98,11 +98,14 @@ Prior off is only dog and backpack. Dog DINO goes from 0.679 to 0.707. Backpack 
 - `configs/subjects.py` subjects, token `zwx`, and the 25 prompts
 - `notebooks/01_explore_data.ipynb` the figures and the score tables
 - `scripts/generate.py` Phase 1, class images, Phase 2, and LoRA images
-- `scripts/score_phase1.py`, `scripts/score_phase3.py`
+- `scripts/score_phase1.py`, `scripts/score_phase2.py`, `scripts/score_phase3.py`
+- `scripts/score_extra.py` the real-photo reference and the `zwx` check
+- `scripts/measure_cost.sh` training time and peak GPU memory for one run
 - `scripts/storyboard.py` the 8 dog frames
-- `phase2/train.sh` the full fine-tune command
+- `phase2/train.sh` the full fine-tune command we kept: U-Net and text encoder, 400 steps
 - `phase3/train.sh` the LoRA command, prior preservation on
 - `phase1/metrics.json`, `phase2/metrics.json`, `phase3/metrics.json`, `phase3/ablation_metrics.json`
+- `extra/` results from the real-photo, `zwx`, and cost checks
 
 Live subjects use the outfit prompt list. Objects use the scene prompt list. One token for every subject, because each subject is its own fine-tune.
 
@@ -110,14 +113,31 @@ Live subjects use the outfit prompt list. Objects use the scene prompt list. One
 
 Jobs run on a GPU node, not the login node. The venv is `.venv` and it picks up the cluster PyTorch (`ml/torch/2.6`). GPU nodes have no internet, so weights get downloaded on `coe-hpc1` first. We skip `cs001` and `cs002`. Those A100s refuse CUDA calls.
 
+Phase 1 and the class images come first. The other phases need the class images.
+
 ```bash
-sbatch scripts/score_phase3.sbatch
+# Phase 1 images and class images, then the Phase 1 scores
+sbatch scripts/generate.sbatch
+sbatch scripts/score_phase1.sbatch
+
+# Phase 2: dog, then the other seven, then the images and the scores
+SUBJECT=dog sbatch phase2/train.sbatch
+sbatch phase2/train_rest.sbatch
+sbatch scripts/generate_phase2.sbatch
+sbatch scripts/score_phase2.sbatch
+
+# Phase 3: dog, then the other seven and all 800 images, then the scores
 SUBJECT=dog sbatch phase3/train.sbatch
-sbatch phase3/generate.sbatch --subject dog
+sbatch phase3/train_rest.sbatch
+sbatch scripts/score_phase3.sbatch
+
+# Prior-off test, storyboard, and the extra checks
+sbatch phase3/ablation.sbatch
 sbatch scripts/storyboard.sbatch
+sbatch scripts/extra_checks.sbatch
 ```
 
-Generation skips files that are already there.
+Wait for each job to finish before you submit the next one that needs its output. Generation skips files that are already there, so move or delete a subject's old images before you make new ones from a retrained model.
 
 ## Papers
 
